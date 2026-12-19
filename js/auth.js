@@ -1,5 +1,5 @@
 import {sb} from './supa.js';
-import {$,toast,setBusy} from './utils.js';
+import {$,toast,setBusy,errorText} from './utils.js';
 import {state} from './state.js';
 import {go} from './router.js';
 
@@ -29,9 +29,11 @@ async function signIn(){
   const email=$('authEmail').value.trim(),password=$('authPassword').value;
   if(!email||!password){setStatus('Enter your email and password.',true);return}
   setStatus('Logging in...');setBusy($('authSubmit'),true);
-  const {error}=await sb.auth.signInWithPassword({email,password});
-  setBusy($('authSubmit'),false);
-  if(error) setStatus(error.message,true);
+  try{
+    const {error}=await sb.auth.signInWithPassword({email,password});
+    if(error) setStatus(errorText(error),true);
+  }catch(err){setStatus(errorText(err),true)}
+  finally{setBusy($('authSubmit'),false)}
 }
 
 async function signUp(){
@@ -39,9 +41,12 @@ async function signUp(){
   if(!email||!password){setStatus('Enter your email and password.',true);return}
   if(password.length<6){setStatus('Password must be at least 6 characters.',true);return}
   setStatus('Creating account...');setBusy($('authSubmit'),true);
-  const {data,error}=await sb.auth.signUp({email,password,options:{emailRedirectTo:location.origin}});
+  let res;
+  try{res=await sb.auth.signUp({email,password,options:{emailRedirectTo:location.origin}})}
+  catch(err){res={data:null,error:err}}
   setBusy($('authSubmit'),false);
-  if(error){setStatus(error.message,true);return}
+  const {data,error}=res;
+  if(error){setStatus(errorText(error),true);return}
   if(data.session) setStatus('Your account has been created and you are now signed in.',false,true);
   else setStatus('A confirmation email may have been sent. Check your inbox or spam folder, confirm your email, then log in.',false,true);
 }
@@ -50,8 +55,9 @@ async function resetPassword(){
   const email=$('authEmail').value.trim();
   if(!email){setStatus('Enter your email first.',true);return}
   setStatus('Sending password reset link...');
-  const {error}=await sb.auth.resetPasswordForEmail(email,{redirectTo:location.origin});
-  if(error) setStatus(error.message,true);
+  let error=null;
+  try{({error}=await sb.auth.resetPasswordForEmail(email,{redirectTo:location.origin}))}catch(err){error=err}
+  if(error) setStatus(errorText(error),true);
   else setStatus('If an account exists for this email, a password reset link will be sent. Check your inbox and spam folder.',false,true);
 }
 
@@ -62,9 +68,10 @@ async function changePassword(){
   if(pw.length<6){say('Password must be at least 6 characters.',true);return}
   if(pw!==pw2){say('The two passwords do not match.',true);return}
   say('Updating password...');setBusy($('changePasswordBtn'),true);
-  const {error}=await sb.auth.updateUser({password:pw});
+  let error=null;
+  try{({error}=await sb.auth.updateUser({password:pw}))}catch(err){error=err}
   setBusy($('changePasswordBtn'),false);
-  if(error){say(error.message,true);return}
+  if(error){say(errorText(error),true);return}
   $('newPassword').value='';$('confirmPassword').value='';
   state.recovery=false;$('recoveryNotice').hidden=true;
   say('Your password has been updated.',false,true);
@@ -72,8 +79,9 @@ async function changePassword(){
 }
 
 export async function signOut(){
-  const {error}=await sb.auth.signOut();
-  if(error) toast(error.message,'error');
+  let error=null;
+  try{({error}=await sb.auth.signOut())}catch(err){error=err}
+  if(error) toast(errorText(error,'Could not log out.'),'error');
   // On success the SIGNED_OUT event updates state and the router sends the person to /login.
 }
 

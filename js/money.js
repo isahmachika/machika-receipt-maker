@@ -1,5 +1,5 @@
 import {sb} from './supa.js';
-import {$,qsa,safe,money,icon,fmtDate,today,toast,confirmAction,askNumber,setBusy,downloadCsv,waNumber} from './utils.js';
+import {$,qsa,safe,money,icon,fmtDate,today,toast,confirmAction,askNumber,setBusy,downloadCsv,waNumber,errorText} from './utils.js';
 import {state} from './state.js';
 import {loadReceipts,salesRows,badgesHTML} from './receipts.js';
 import {savedPhone} from './catalog.js';
@@ -96,7 +96,7 @@ async function recordPayment(r){
   const paid=round2((r.payment_status==='unpaid'?0:(Number(r.amount_paid)||0))+amt);
   const status=paid>=total?'paid':'part';
   const {error}=await sb.from('receipts').update({amount_paid:Math.min(paid,total),payment_status:status}).eq('id',r.id).eq('user_id',state.user.id);
-  if(error){toast('Could not record the payment: '+error.message,'error');return}
+  if(error){toast(errorText(error,'Could not record the payment.'),'error');return}
   toast(status==='paid'?'Paid in full. Well done!':`Payment of ₦${money(amt)} recorded. ₦${money(round2(total-paid))} is still owed.`,'success');
   await loadReceipts({force:true});
 }
@@ -120,7 +120,7 @@ async function addExpense(e){
   setBusy(btn,true,'Saving...');
   const {error}=await sb.from('expenses').insert({user_id:state.user.id,title:title.slice(0,120),amount,expense_date:date});
   setBusy(btn,false);
-  if(error){toast('Could not save the expense: '+error.message,'error');return}
+  if(error){toast(errorText(error,'Could not save the expense.'),'error');return}
   $('expTitle').value='';$('expAmount').value='';$('expTitle').focus();
   toast('Expense saved.','success');
   await loadExpenses();
@@ -132,7 +132,7 @@ async function deleteExpense(id){
   const ok=await confirmAction({title:'Delete this expense?',text:`${x.title} (₦${money(x.amount)}) will be removed.`,okText:'Delete expense',danger:true});
   if(!ok) return;
   const {error}=await sb.from('expenses').delete().eq('id',x.id).eq('user_id',state.user.id);
-  if(error){toast('Could not delete the expense: '+error.message,'error');return}
+  if(error){toast(errorText(error,'Could not delete the expense.'),'error');return}
   toast('Expense deleted.','success');
   await loadExpenses();
 }

@@ -1,5 +1,5 @@
 import {sb} from './supa.js';
-import {$,qsa,safe,money,nextNo,today,icon,toast,setBusy,confirmAction,waNumber} from './utils.js';
+import {$,qsa,safe,money,nextNo,today,icon,toast,setBusy,confirmAction,waNumber,errorText} from './utils.js';
 import {state,profileOf} from './state.js';
 import {RECEIPT_BUCKET} from './config.js';
 import {loadReceipts} from './receipts.js';
@@ -309,7 +309,7 @@ async function saveReceiptImage(receiptNo){
   const safeNo=String(receiptNo||'receipt').replace(/[^a-z0-9_-]/gi,'_');
   const imagePath=state.user.id+'/'+safeNo+'.png';
   const {error}=await sb.storage.from(RECEIPT_BUCKET).upload(imagePath,blob,{contentType:'image/png',upsert:true});
-  if(error) throw new Error('Image upload failed: '+error.message+' (ensure receipt-images Storage bucket and policies are set up)');
+  if(error) throw error;
   return imagePath;
 }
 
@@ -325,14 +325,14 @@ async function save(){
   try{
     let imagePath;
     try{imagePath=await saveReceiptImage(d.receiptNo)}
-    catch(err){toast('Could not save the receipt image. '+err.message,'error');return}
+    catch(err){toast(errorText(err,'Could not save the receipt image.'),'error');return}
     const row={user_id:state.user.id,receipt_number:d.receiptNo,business_name:d.business,customer_name:d.customer,receipt_date:d.date||new Date().toLocaleDateString('en-CA'),items:{lines:d.items,discount:d.discount,phone:d.phone,address:d.address,payment:d.payment,note:d.note,color:d.color,due:d.due},subtotal:d.subtotal,tax:0,total:d.total,currency:'NGN',image_path:imagePath,doc_type:d.docType,payment_status:d.status,amount_paid:d.paid};
     const {data:existing,error:findErr}=await sb.from('receipts').select('id,image_path').eq('user_id',state.user.id).eq('receipt_number',d.receiptNo).maybeSingle();
-    if(findErr){toast('Could not save receipt. Check the receipts table and policies. ('+findErr.message+')','error');return}
+    if(findErr){toast(errorText(findErr,'Could not save the receipt.'),'error');return}
     const result=existing
       ?await sb.from('receipts').update(row).eq('id',existing.id).eq('user_id',state.user.id)
       :await sb.from('receipts').insert(row);
-    if(result.error){toast('Could not save receipt details: '+result.error.message+' If it mentions image_path, run the SQL setup instructions first.','error');return}
+    if(result.error){toast(errorText(result.error,'Could not save the receipt.'),'error');return}
     await loadReceipts({force:true});
     rememberFromReceipt(d,$('customer').value);
     if(!existing&&d.docType!=='quote') applyStock(d).then(low=>{if(low.length) toast('Running low: '+low.map(x=>x.name+' ('+x.left+' left)').join(', ')+'.','info',9000)});

@@ -1,7 +1,7 @@
 import {sb} from './supa.js';
 import {loadNews} from './news.js';
 import {SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY} from './config.js';
-import {$,qsa,safe,money,toast,confirmAction,downloadCsv} from './utils.js';
+import {$,qsa,safe,money,toast,confirmAction,downloadCsv,errorText} from './utils.js';
 
 let view='stats';
 
@@ -27,9 +27,9 @@ async function callAdmin(action,extraData={}){
   let result={};
   try{result=await response.json()}catch{}
   if(!response.ok){
-    const details=result.details?(typeof result.details==='string'?result.details:JSON.stringify(result.details)):'';
-    const code=result.code?' ['+result.code+']':'';
-    throw new Error((result.error||('Admin request failed ('+response.status+').'))+code+(details?' — '+details:''));
+    // The server's own sentence is shown. Its technical detail only goes to the console.
+    console.warn('Admin request failed',response.status,result.code||'',result.details||'');
+    throw Object.assign(new Error(typeof result.error==='string'&&result.error?result.error:'Admin request failed.'),{status:response.status});
   }
   return result;
 }
@@ -47,7 +47,7 @@ async function adminUserAction(action,userId){
     toast(isBan?'User has been banned.':'User has been unbanned.','success');
     await loadAdminData('users');
   }catch(error){
-    toast('Could not '+(isBan?'ban':'unban')+' user: '+error.message,'error');
+    toast(errorText(error,'Could not '+(isBan?'ban':'unban')+' the user.'),'error');
   }
 }
 
@@ -169,7 +169,7 @@ async function broadcastToTelegram(id){
   });
   let result={};
   try{result=await response.json()}catch{}
-  if(!response.ok||!result.ok) throw new Error(result.error||('The Telegram bot did not accept it ('+response.status+').'));
+  if(!response.ok||!result.ok) throw Object.assign(new Error(typeof result.error==='string'&&result.error?result.error:'The Telegram bot did not accept it.'),{status:response.status});
   return result;
 }
 
@@ -179,7 +179,7 @@ async function announceList(){
   const host=$('annList');
   if(!host) return;
   const {data,error}=await sb.from('announcements').select('id,title,body,created_at,telegram_sent_at,telegram_count').order('created_at',{ascending:false}).limit(50);
-  if(error){host.innerHTML='<p class="muted">Could not load announcements: '+safe(error.message)+'</p>';return}
+  if(error){host.innerHTML='<p class="muted">'+safe(errorText(error,'Could not load announcements.'))+'</p>';return}
   host.innerHTML=(data||[]).length?data.map(a=>
     '<div class="ann-item"><b>'+safe(a.title)+'</b><p>'+safe(a.body)+'</p>'+
     '<div class="ann-meta">'+safe(when(a.created_at))+' · '+(a.telegram_sent_at?'Sent to '+safe(String(a.telegram_count??0))+' Telegram chat'+((a.telegram_count??0)===1?'':'s'):'Not sent to Telegram')+'</div>'+
@@ -207,16 +207,16 @@ function renderAnnounce(){
     const btn=$('annSend');btn.disabled=true;
     try{
       const {data,error}=await sb.from('announcements').insert({title,body}).select('id').single();
-      if(error||!data) throw new Error(error?.message||'Could not publish.');
+      if(error||!data) throw error||new Error('The announcement was not saved.');
       $('annTitle').value='';$('annBody').value='';
       let note='Published. Every user will see it on their dashboard.';
       if(tg){
         try{note='Published. '+tgMessage(await broadcastToTelegram(data.id))}
-        catch(err){toast('Published on the website, but Telegram failed: '+err.message,'error',9000);note=''}
+        catch(err){toast(errorText(err,'Published on the website, but Telegram failed.'),'error',9000);note=''}
       }
       if(note) toast(note,'success',7000);
       loadNews({force:true});
-    }catch(err){toast('Could not publish: '+err.message,'error')}
+    }catch(err){toast(errorText(err,'Could not publish.'),'error')}
     finally{btn.disabled=false;announceList()}
   });
   $('annList').addEventListener('click',async e=>{
@@ -224,12 +224,12 @@ function renderAnnounce(){
     if(send){
       send.disabled=true;
       try{toast(tgMessage(await broadcastToTelegram(send.dataset.annTg)),'success',7000)}
-      catch(err){toast('Telegram failed: '+err.message,'error',9000)}
+      catch(err){toast(errorText(err,'Telegram failed.'),'error',9000)}
       announceList();
     }else if(del){
       if(!await confirmAction({title:'Delete this announcement?',text:'Users will no longer see it. Messages already sent in Telegram stay there.',okText:'Delete',danger:true})) return;
       const {error}=await sb.from('announcements').delete().eq('id',del.dataset.annDel);
-      if(error){toast('Could not delete: '+error.message,'error');return}
+      if(error){toast(errorText(error,'Could not delete.'),'error');return}
       toast('Deleted.','success');loadNews({force:true});announceList();
     }
   });
@@ -269,7 +269,7 @@ export async function loadAdminData(action=view){
       else feedbackList(items);
     }
   }catch(err){
-    setStatus('Could not load admin data: '+err.message,true);
+    setStatus(errorText(err,'Could not load admin data.'),true);
     if(action==='stats') $('adminStats').innerHTML=statCard('Registered Users','—')+statCard('Active Users','—')+statCard('Banned Users','—')+statCard('Total Receipts','Error')+statCard('Receipts Today','Error')+statCard('Total Visits','Error');
   }
 }

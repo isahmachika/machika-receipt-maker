@@ -1,5 +1,5 @@
 import {sb} from './supa.js';
-import {$,toast,setBusy} from './utils.js';
+import {$,toast,setBusy,errorText} from './utils.js';
 import {state,profileOf} from './state.js';
 import {applyProfile} from './editor.js';
 import {updateShellUser} from './shell.js';
@@ -17,9 +17,11 @@ async function saveProfile(){
   if(!state.user) return;
   const meta={...(state.user.user_metadata||{}),business_name:$('profileBusiness').value.trim(),business_phone:$('profilePhone').value.trim(),business_address:$('profileAddress').value.trim()};
   say('Saving profile...');setBusy($('saveProfileBtn'),true);
-  const {data,error}=await sb.auth.updateUser({data:meta});
+  let res;
+  try{res=await sb.auth.updateUser({data:meta})}catch(err){res={data:null,error:err}}
   setBusy($('saveProfileBtn'),false);
-  if(error){say('Could not save: '+error.message,true);return}
+  const {data,error}=res;
+  if(error){say(errorText(error,'Could not save.'),true);return}
   state.user=data.user;
   say('Business profile saved to your account.',false,true);
   toast('Business profile saved.','success');

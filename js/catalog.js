@@ -1,5 +1,5 @@
 import {sb} from './supa.js';
-import {$,qsa,safe,money,icon,toast,setBusy,askNumber} from './utils.js';
+import {$,qsa,safe,money,icon,toast,setBusy,askNumber,errorText} from './utils.js';
 import {state} from './state.js';
 
 // Saved items (name + usual price) and saved customers, kept per account.
@@ -39,7 +39,7 @@ export async function loadCatalog(){
   if(state.user?.id!==uid) return;
   const e=i.error||c.error;
   cat.ok=!e;
-  cat.err=e?`${e.code||''} ${e.message||''}`.trim():'';
+  cat.err=e?errorText(e):'';
   if(e) console.warn('Saved items could not load',e);
   cat.items=i.data||[];cat.customers=c.data||[];
   draw();
@@ -50,7 +50,7 @@ function draw(){
   $('savedCustomersData').innerHTML=cat.customers.map(x=>`<option value="${safe(x.name)}"></option>`).join('');
   renderLow();
   $('catalogOff').hidden=cat.ok;
-  $('catalogOff').textContent=cat.err?`Saved items and customers could not load (${cat.err}). Check your internet and reload the page.`:'Saved items and customers are not available yet.';
+  $('catalogOff').textContent=cat.err?`Saved items and customers could not load. ${cat.err}`:'Saved items and customers are not available yet.';
   $('catalogPanels').hidden=!cat.ok;
   const stockBtn=x=>`<button class="icon-btn" type="button" data-stock="${safe(x.id)}" title="Update stock" aria-label="Update stock of ${safe(x.name)}">${icon('refresh')}</button>`;
   const del=(kind,x)=>`<button class="icon-btn danger" type="button" data-del="${kind}" data-id="${safe(x.id)}" title="Delete" aria-label="Delete ${safe(x.name)}">${icon('trash')}</button>`;
@@ -114,7 +114,7 @@ async function add(table,row,btn,okMsg){
   setBusy(btn,true);
   const {error}=await sb.from(table).upsert({user_id:state.user.id,...row},{onConflict:'user_id,name'});
   setBusy(btn,false);
-  if(error){toast('Could not save: '+error.message,'error');return false}
+  if(error){toast(errorText(error,'Could not save.'),'error');return false}
   toast(okMsg,'success');
   await loadCatalog();
   return true;
@@ -143,7 +143,7 @@ export function initCatalog(){
       const n=await askNumber({title:'Update stock',text:`How many "${it.name}" do you have now?`,label:'Items in stock',value:tracked(it)?Number(it.stock):'',min:0,okText:'Save stock'});
       if(n===null) return;
       const {error}=await sb.from('saved_items').update({stock:n}).eq('id',it.id).eq('user_id',state.user.id);
-      if(error){toast('Could not update stock: '+error.message,'error');return}
+      if(error){toast(errorText(error,'Could not update the stock.'),'error');return}
       toast('Stock updated.','success');
       await loadCatalog();
       return;
@@ -152,7 +152,7 @@ export function initCatalog(){
     if(!b||!state.user) return;
     const table=b.dataset.del==='item'?'saved_items':'saved_customers';
     const {error}=await sb.from(table).delete().eq('id',b.dataset.id).eq('user_id',state.user.id);
-    if(error){toast('Could not delete: '+error.message,'error');return}
+    if(error){toast(errorText(error,'Could not delete.'),'error');return}
     toast('Deleted.','success');
     await loadCatalog();
   });

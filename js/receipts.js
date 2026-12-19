@@ -1,5 +1,5 @@
 import {sb} from './supa.js';
-import {$,qsa,safe,money,icon,fmtDate,today,toast,confirmAction,setBusy,downloadCsv} from './utils.js';
+import {$,qsa,safe,money,icon,fmtDate,today,toast,confirmAction,setBusy,downloadCsv,errorText} from './utils.js';
 import {state} from './state.js';
 import {RECEIPT_BUCKET,HISTORY_LIMIT} from './config.js';
 
@@ -14,19 +14,39 @@ export function loadReceipts({force=false}={}){
   return inflight;
 }
 
+// The database sends at most 1,000 rows per request, however high the limit is set. A long list is therefore read one
+// page at a time. Without this, a shop with more than 1,000 receipts would see wrong totals. Never throws.
+async function fetchAll(columns,shape,{pageSize=1000,maxRows=20000}={}){
+  const rows=[];
+  try{
+    let from=0,total=null;
+    while(from<maxRows){
+      const first=from===0;
+      const {data,error,count}=await shape(sb.from('receipts').select(columns,first?{count:'exact'}:undefined)).range(from,from+pageSize-1);
+      if(error) return {data:null,error};
+      if(first&&typeof count==='number') total=count;
+      const got=(data||[]).length;
+      for(const r of data||[]) rows.push(r);
+      from+=got;
+      if(got===0||(total!==null?from>=total:got<pageSize)) break;
+    }
+  }catch(error){return {data:null,error}}
+  return {data:rows,error:null};
+}
+
 async function doLoad(){
   const uid=state.user.id;
   if(!state.receiptsLoaded) renderLoading();
   const [main,rep,owe]=await Promise.all([
     sb.from('receipts').select('*').eq('user_id',uid).order('created_at',{ascending:false}).limit(HISTORY_LIMIT),
     // Light copy so sales figures and the report cover all receipts, not just the latest few.
-    sb.from('receipts').select('receipt_date,total,doc_type,payment_status,amount_paid').eq('user_id',uid).order('receipt_date',{ascending:false}).limit(5000),
+    fetchAll('receipt_date,total,doc_type,payment_status,amount_paid',q=>q.eq('user_id',uid).order('receipt_date',{ascending:false}).order('id',{ascending:false})),
     // Everything that still has a balance (for the Money page).
     sb.from('receipts').select('*').eq('user_id',uid).neq('payment_status','paid').order('created_at',{ascending:false}).limit(500)
   ]);
   if(state.user?.id!==uid) return;   // signed out or switched account while loading
   const {data,error}=main;
-  if(error){renderError(error.message);return}
+  if(error){renderError(errorText(error));return}
   state.report=rep.error?null:(rep.data||[]);
   state.owing=owe.error?[]:(owe.data||[]);
   state.receipts=data||[];
@@ -115,10 +135,10 @@ export function renderReport(){
 
 export function renderStats(){
   if(!state.receiptsLoaded) return;
-  const list=salesRows(),capped=!state.report&&list.length>=HISTORY_LIMIT;
+  const list=salesRows(),capped=!state.report&&state.receipts.length>=HISTORY_LIMIT;   // no full list: the figures come from the latest receipts only
   const total=list.reduce((s,r)=>s+(Number(r.total)||0),0);
   const ym=today().slice(0,7);
-  $('statCount').textContent=capped?HISTORY_LIMIT+'+':String(list.length);
+  $('statCount').textContent=capped?list.length+'+':String(list.length);
   $('statTotal').textContent='₦'+money(total);
   $('statMonth').textContent=String(list.filter(r=>String(r.receipt_date||'').startsWith(ym)).length);
   const sum=pre=>list.filter(r=>String(r.receipt_date||'').startsWith(pre)).reduce((s,r)=>s+(Number(r.total)||0),0);
@@ -141,7 +161,7 @@ export async function openImage(path,download=false){
   // Open the tab first (still inside the click) so phones do not block it as a pop-up after the await.
   const win=download?null:window.open('','_blank');
   const {data,error}=await sb.storage.from(RECEIPT_BUCKET).createSignedUrl(path,300,download?{download:true}:undefined);
-  if(error){if(win)win.close();toast('Could not open receipt image: '+error.message,'error');return}
+  if(error){if(win)win.close();toast(errorText(error,'Could not open the receipt image.'),'error');return}
   if(download){
     const a=document.createElement('a');a.href=data.signedUrl;a.rel='noopener';
     document.body.appendChild(a);a.click();a.remove();
@@ -153,7 +173,7 @@ async function deleteReceipt(r){
   const ok=await confirmAction({title:'Delete this receipt?',text:`Receipt ${r.receipt_number} will be permanently deleted from your account.`,okText:'Delete receipt',danger:true});
   if(!ok) return;
   const {error}=await sb.from('receipts').delete().eq('id',r.id).eq('user_id',state.user.id);
-  if(error){toast('Could not delete receipt: '+error.message,'error');return}
+  if(error){toast(errorText(error,'Could not delete the receipt.'),'error');return}
   if(r.image_path){try{await sb.storage.from(RECEIPT_BUCKET).remove([r.image_path])}catch{/* best effort */}}
   toast('Receipt deleted.','success');
   await loadReceipts({force:true});
@@ -180,7 +200,8 @@ async function exportCsv(){
   const btn=$('receiptsCsv');
   setBusy(btn,true,'Preparing...');
   try{
-    const {data,error}=await sb.from('receipts').select('receipt_number,doc_type,customer_name,receipt_date,total,payment_status,amount_paid,created_at,items').eq('user_id',state.user.id).order('receipt_date',{ascending:false}).limit(5000);
+    const uid=state.user.id;
+    const {data,error}=await fetchAll('receipt_number,doc_type,customer_name,receipt_date,total,payment_status,amount_paid,created_at,items',q=>q.eq('user_id',uid).order('receipt_date',{ascending:false}).order('id',{ascending:false}),{pageSize:500});
     if(error) throw error;
     const rows=(data||[]).map(r=>{
       const m=r.items&&typeof r.items==='object'&&!Array.isArray(r.items)?r.items:{};
@@ -192,7 +213,7 @@ async function exportCsv(){
     downloadCsv('machika-receipts-'+today()+'.csv',['Number','Type','Date','Customer','Items','Payment method','Total','Status','Amount paid','Balance','Created'],rows);
     toast(`Downloaded ${rows.length} receipt${rows.length===1?'':'s'}.`,'success');
   }catch(err){
-    toast('Could not download your receipts: '+(err.message||err),'error');
+    toast(errorText(err,'Could not download your receipts.'),'error');
   }finally{setBusy(btn,false)}
 }
 

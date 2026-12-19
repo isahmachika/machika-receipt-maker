@@ -1,7 +1,14 @@
 import {sb} from './supa.js';
-import {$,toast,copyText,confirmAction} from './utils.js';
+import {$,toast,copyText,confirmAction,errorText} from './utils.js';
 import {state} from './state.js';
 import {currentPath} from './router.js';
+
+// The link service explains its problems in plain words. Use that sentence when it sent one.
+async function reasonOf(error){
+  let why='';
+  try{why=String((await error?.context?.json?.())?.error||'')}catch{/* the answer was not JSON */}
+  return why?new Error(why):error;
+}
 
 let pollTimer=null;
 const resultOpen=()=>!$('telegramLinkResult').hidden;
@@ -31,18 +38,14 @@ async function changeSummary(){
   box.disabled=true;
   try{
     const {data,error}=await sb.functions.invoke('machika-telegram-link',{body:{action:'summary',enabled:want}});
-    if(error){
-      let why='';
-      try{why=(await error.context?.json?.())?.error||''}catch{}
-      throw new Error(why||error.message||'Could not change the evening summary.');
-    }
-    if(!data||data.success!==true) throw new Error(data?.error||'Could not change the evening summary.');
+    if(error) throw await reasonOf(error);
+    if(!data||data.success!==true) throw new Error(data?.error||'');
     box.checked=data.daily_summary===true;
     toast(box.checked?'Evening summary is on. Look out for it around 8 pm.':'Evening summary is off.','success');
   }catch(err){
     console.error('Telegram summary switch error:',err);
     box.checked=!want;   // put the switch back to what is really saved
-    toast(String(err?.message||'Could not change the evening summary. Please try again.').slice(0,160),'error');
+    toast(errorText(err,'Could not change the evening summary.'),'error');
   }finally{box.disabled=false}
 }
 
@@ -57,8 +60,8 @@ export async function checkTelegramStatus({silent=false}={}){
   if(!silent) status.textContent='Checking Telegram connection...';
   try{
     const {data,error}=await sb.functions.invoke('machika-telegram-link',{body:{action:'status'}});
-    if(error) throw error;
-    if(!data||data.success!==true) throw new Error(data?.error||'Status check failed.');
+    if(error) throw await reasonOf(error);
+    if(!data||data.success!==true) throw new Error(data?.error||'');
     if(data.connected){
       status.textContent='Telegram is connected to your Machika account.';
       gen.hidden=true;dis.hidden=false;pill.hidden=false;
@@ -72,8 +75,7 @@ export async function checkTelegramStatus({silent=false}={}){
   }catch(err){
     console.error('Telegram status error:',err);
     if(!silent){
-      const why=String(err?.message||'').slice(0,120);
-      status.textContent='Could not check your Telegram connection'+(why?' ('+why+')':'')+'. Check your internet, then refresh the page.';
+      status.textContent=errorText(err,'Could not check your Telegram connection.');
       gen.hidden=false;dis.hidden=true;pill.hidden=true;showSummary(false);
     }
   }
@@ -106,7 +108,7 @@ async function generateTelegramLinkCode(){
   status.textContent='Generating a secure one-time link code...';
   try{
     const {data,error}=await sb.functions.invoke('machika-telegram-link',{body:{action:'generate'}});
-    if(error) throw error;
+    if(error) throw await reasonOf(error);
     if(!data||!data.code) throw new Error(data?.error||'The linking service did not return a code.');
     $('telegramLinkCode').textContent=data.code;
     $('telegramStartCommand').textContent='/link '+data.code;
@@ -119,7 +121,7 @@ async function generateTelegramLinkCode(){
     startPolling();
   }catch(err){
     console.error('Telegram link code error:',err);
-    status.textContent=err?.message||'Could not generate a Telegram link code. Please try again.';
+    status.textContent=errorText(err,'Could not create a link code.');
   }finally{btn.disabled=false}
 }
 

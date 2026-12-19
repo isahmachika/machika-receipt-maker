@@ -121,6 +121,124 @@ export function downloadCsv(filename,headers,rows){
   setTimeout(()=>URL.revokeObjectURL(url),4000);
 }
 
+/* ---------- Friendly error text ----------
+   Every error shown on a screen goes through errorText(). It gives back one short, plain sentence.
+   Server codes, table names and web addresses never reach the screen. The full error only goes to the
+   browser console (press F12), so a developer can still find the real cause. */
+const MSG={
+  noNet:'No internet connection. Please check your data or Wi-Fi and try again.',
+  slow:'The connection is too slow. Please try again.',
+  busy:'The server is busy right now. Please try again in a moment.',
+  session:'Your session has ended. Please log in again.',
+  denied:'You do not have permission to do that.',
+  generic:'Something went wrong. Please try again.',
+  notReady:'This feature is not ready on the server yet. Please try again later.',
+  tooMany:'Too many requests. Please wait a moment and try again.',
+  tooBig:'That file is too large.'
+};
+// Wording that means "this device could not reach the server" (also when it arrives wrapped inside another error).
+const NET_RE=/failed to fetch|networkerror|network request failed|network error|\bload failed|\bfetch failed|failed to send a request|err_internet_disconnected|err_network|err_name_not_resolved|err_connection|err_timed_out|econnrefused|econnreset|enotfound|socket hang up/i;
+const SLOW_RE=/timed out|timeout|aborterror|operation was aborted|signal is aborted/i;
+// Sign-in and sign-up messages from the account service, recognised even when the error has no name or code.
+const AUTH_RE=/invalid login credentials|invalid credentials|email not confirmed|already registered|already been registered|user already exists|for security purposes|email rate limit|password should be|new password should be different|signups? not allowed|user is banned/i;
+const SESSION_RE=/auth session missing|invalid refresh token|refresh token not found|refresh_token_not_found|session_not_found|bad_jwt|jwt expired|invalid jwt|\bjwt\b/i;
+// Text meant for developers (class names, codes, web addresses, brackets, table names), never for the person using the site.
+const TECH_RE=/exception|error:|stack ?trace|pgrst\d|sqlstate|violates|relation "|column "|record "|operator does not exist|syntax error|https?:\/\/|[{}[\]]|<[a-z!\/]|\bpublic\.|schema cache|invalid input|duplicate key|foreign key|null value in|unique constraint|row-level|permission denied|\bundefined\b|\bnull\b|typeerror|referenceerror|rangeerror|syntaxerror|is not a function|cannot read|\bbucket\b|\bpolic(y|ies)\b|image_path|\bjwt\b/i;
+
+const looksTechnical=t=>{const s=String(t??'').trim();return !s||s.length>200||TECH_RE.test(s)};
+const sentence=t=>{const s=String(t??'').trim();if(!s) return MSG.generic;const up=s[0].toUpperCase()+s.slice(1);return /[.!?]$/.test(s)?up:up+'.'};
+// A sentence written by this site or by its own server, shown only when it reads like normal language.
+const ownText=(t,fallback)=>{const s=String(t??'').trim();if(/^not allowed\.?$/i.test(s)) return MSG.denied;return looksTechnical(s)?fallback:sentence(s)};
+const byStatus=(s,fallback=MSG.generic)=>s===401?MSG.session:s===403?MSG.denied:s===404?MSG.notReady:s===413?MSG.tooBig:s===429?MSG.tooMany:s>=500?MSG.busy:fallback;
+
+function rawText(e){
+  try{
+    if(e==null) return '';
+    if(typeof e==='string') return e;
+    const bits=[e.message,e.details,e.hint,e.error_description,e.error].filter(x=>typeof x==='string'&&x);
+    if(e.name&&e.name!=='Error') bits.unshift(String(e.name));
+    return bits.join(' - ')||String(e);
+  }catch{return ''}
+}
+
+function authText(err,low,c,status){
+  if(c==='invalid_credentials'||/invalid login credentials|invalid credentials/.test(low)) return 'Wrong email or password. Please check them and try again.';
+  if(c==='email_not_confirmed'||/email not confirmed/.test(low)) return 'Please confirm your email first. Open the link we sent to your inbox, then log in.';
+  if(c==='user_already_exists'||c==='email_exists'||/already registered|already been registered|user already exists/.test(low)) return 'An account with this email already exists. Please log in instead.';
+  if(/^over_.*rate_limit$/.test(c)||status===429||/rate limit|too many|only request this after|security purposes/.test(low)) return 'Too many attempts. Please wait a minute and try again.';
+  if(c==='same_password'||/different from the old|same as the old|same password/.test(low)) return 'Your new password must be different from your old one.';
+  const min=/at least (\d+)/.exec(low);
+  if(min&&/password/.test(low)) return 'Your password must have at least '+min[1]+' characters.';
+  if(c==='weak_password'||/weak|easily guessed|pwned/.test(low)) return 'That password is too easy to guess. Please choose a stronger one.';
+  if(c==='signup_disabled'||/signups? (not allowed|is disabled|are disabled)/.test(low)) return 'Sign-up is not available right now.';
+  if(c==='user_banned'||/banned/.test(low)) return 'This account has been suspended. Please contact support.';
+  if(c==='email_address_invalid'||/unable to validate email|email address.*invalid/.test(low)) return 'Please enter a valid email address.';
+  if(/sending.*email|email.*sending/.test(low)) return 'The email could not be sent right now. Please try again later.';
+  if(/session|refresh token|jwt|invalid token/.test(low)) return MSG.session;
+  if(c==='otp_expired'||c==='flow_state_expired'||/expired|otp/.test(low)) return 'This link has expired. Please ask for a new one.';
+  return MSG.generic;
+}
+
+function storageText(err,low){
+  if(Number(err?.statusCode)===413||/too large|exceeded|maximum allowed size|payload too large/.test(low)) return MSG.tooBig;
+  if(/row-level security|unauthorized|permission|forbidden/.test(low)) return MSG.denied;
+  if(/jwt/.test(low)) return MSG.session;
+  if(/bucket not found/.test(low)) return MSG.notReady;
+  if(/not found|does not exist/.test(low)) return 'That file could not be found.';
+  return MSG.generic;
+}
+
+function dbText(code,low,msg){
+  if(/row-level security|permission denied/.test(low)) return MSG.denied;
+  if(code==='42501') return ownText(msg,MSG.denied);
+  if(code==='23505') return 'That already exists.';
+  if(code==='23503') return 'This is linked to other records, so it cannot be changed or removed.';
+  if(['23502','23514','22P02','22003','22001'].includes(code)) return 'Some details are missing or not valid. Please check them and try again.';
+  if(/^(08|53|57)/.test(code)||/^5\d\d$/.test(code)||['PGRST000','PGRST001','PGRST002','PGRST003'].includes(code)) return MSG.busy;
+  if(['PGRST202','PGRST205','42P01','42883','42703'].includes(code)) return MSG.notReady;
+  // A rule written in our own database functions, for example "Please wait a few seconds before sending another test."
+  if(code==='P0001') return ownText(msg,MSG.generic);
+  return MSG.generic;
+}
+
+function plain(err){
+  const raw=rawText(err),low=raw.toLowerCase();
+  const name=String(err?.name||''),code=String(err?.code??'').trim();
+  const status=Number(err?.status)||Number(err?.context?.status)||0;
+  const msg=typeof err==='string'?err:String(err?.message??'');
+
+  // Problems with the connection come first.
+  if(typeof navigator!=='undefined'&&navigator.onLine===false) return MSG.noNet;
+  if(name==='FunctionsFetchError'||NET_RE.test(low)) return MSG.noNet;
+  if(name==='AbortError'||code==='57014'||SLOW_RE.test(low)) return MSG.slow;
+
+  // Server functions (admin panel, Telegram bot and linking service).
+  if(name==='FunctionsRelayError') return MSG.busy;
+  if(name==='FunctionsHttpError'||/non-2xx|edge function/.test(low)) return byStatus(status);
+
+  // Sign-in sessions.
+  if(name==='AuthSessionMissingError'||code==='PGRST301'||code==='PGRST303'||SESSION_RE.test(low)) return MSG.session;
+
+  // Errors from the server pieces (sign in, files, database).
+  if(name.startsWith('Auth')||/^[a-z][a-z0-9_]+$/.test(code)||AUTH_RE.test(low)) return authText(err,low,code.toLowerCase(),status);
+  if(name.startsWith('Storage')) return storageText(err,low);
+  if(/^(PGRST\d{3}|[0-9A-Z]{5})$/.test(code)) return dbText(code,low,msg);
+
+  // A plain sentence written by this site or by its own server, for example "Please log in again."
+  if((err instanceof Error||typeof err==='string'||typeof err?.message==='string')&&!looksTechnical(msg)) return ownText(msg,MSG.generic);
+  return byStatus(status);
+}
+
+// Turns any error into one short, plain sentence. Pass what the person was doing ("Could not save the expense.") to put it in front.
+export function errorText(err,what){
+  try{console.warn('Machika error:',err)}catch{/* ignore */}
+  let text=MSG.generic;
+  try{text=plain(err)||MSG.generic}catch{text=MSG.generic}
+  if(!what) return text;
+  const w=String(what).trim();
+  return text===MSG.generic?w+' Please try again.':w+' '+text;
+}
+
 // Turns a typed phone number into the digits WhatsApp links need. Nigerian 080... becomes 23480...
 export function waNumber(raw){
   let n=String(raw||'').replace(/[^\d]/g,'');
