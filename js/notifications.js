@@ -1,10 +1,11 @@
 import {$,safe,money} from './utils.js';
 import {state,profileOf} from './state.js';
 import {lowStockItems} from './catalog.js';
-import {recentNews} from './news.js';
+import {recentNews,dismissedNews} from './news.js';
 
 // The bell in the top bar. It is built from what the app already knows (who owes you, stock, business details),
-// so it needs no extra database table. "Read" is remembered in this browser only.
+// so it needs no extra database table. "Read" is remembered in this browser. News that was dismissed on the dashboard
+// counts as read everywhere, because dismissed news is kept in the account.
 const round2=n=>Math.round((Number(n)||0)*100)/100;
 const owed=r=>round2(Math.max(0,(Number(r.total)||0)-(r.payment_status==='unpaid'?0:(Number(r.amount_paid)||0))));
 const key=()=>'machika-seen-'+(state.user?.id||'');
@@ -41,6 +42,7 @@ function build(){
 
 function draw(){
   const seen=readSeen();
+  dismissedNews().forEach(id=>seen.add('news:'+id));   // news dismissed on the dashboard counts as read
   items=build();
   const fresh=items.filter(i=>!seen.has(i.id)).length;
   const dot=$('bellDot');

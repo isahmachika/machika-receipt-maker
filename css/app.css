@@ -235,6 +235,9 @@ textarea.input{display:block;min-height:110px;resize:vertical;line-height:1.5}
 .news small{display:block;margin-top:6px;color:var(--muted);font-size:12px}
 .news button{flex:none;display:grid;place-items:center;width:30px;height:30px;border:0;border-radius:8px;background:transparent;color:var(--muted);padding:0}
 .news button:hover{background:var(--blue-m);color:var(--ink)}
+.news-all{display:flex;justify-content:flex-end}
+.news-all .link-btn{padding:6px 2px;font-size:13px;color:var(--muted)}
+.news-all .link-btn:hover{color:var(--blue)}
 /* Admin: announcements */
 .ann-form{display:grid;gap:14px;max-width:640px;margin-bottom:22px}
 .ann-form textarea{min-height:120px;resize:vertical;line-height:1.5}
