@@ -4,6 +4,7 @@ Disallow: /dashboard
 Disallow: /create-receipt
 Disallow: /my-receipts
 Disallow: /money
+Disallow: /notifications
 Disallow: /profile
 Disallow: /account
 Disallow: /admin

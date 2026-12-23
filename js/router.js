@@ -4,13 +4,14 @@ import {SUPER_ADMIN_EMAIL} from './config.js';
 
 // Same URLs as before, so old links and bookmarks keep working.
 export const PUBLIC=['/','/login','/register'];
-export const PROTECTED=['/dashboard','/create-receipt','/my-receipts','/money','/profile','/account','/admin'];
+export const PROTECTED=['/dashboard','/create-receipt','/my-receipts','/money','/notifications','/profile','/account','/admin'];
 
 const PAGES={
   '/dashboard':['Dashboard',''],
   '/create-receipt':['Create receipt','Fill in the details and watch the receipt update.'],
   '/my-receipts':['Receipts','Every receipt you have saved.'],
   '/money':['Money','Who owes you, what you spent, and your profit.'],
+  '/notifications':['Notifications','Reports, reminders, payments and news from Machika.'],
   '/profile':['Business profile','Your shop details, filled into every new receipt.'],
   '/account':['My account','Manage your signed-in account.'],
   '/admin':['Super admin','']

@@ -14,7 +14,7 @@ import {initLegal} from './legal.js';
 import {initLanding} from './landing.js';
 import {initCatalog,loadCatalog,resetCatalog} from './catalog.js';
 import {initNews,loadNews,resetNews} from './news.js';
-import {initNotifications} from './notifications.js';
+import {initNotifications,startNotifications,stopNotifications,showNotifications} from './notifications.js';
 import {updateShellUser,displayName,greeting} from './shell.js';
 
 function boot(){
@@ -38,6 +38,7 @@ function boot(){
   onEnter('/create-receipt',()=>setEditorTab('edit'));
   onEnter('/my-receipts',()=>{loadReceipts()});
   onEnter('/money',()=>{loadReceipts();loadExpenses();showMoneyTab('owing')});
+  onEnter('/notifications',()=>{showNotifications();loadReceipts()});
   onEnter('/profile',fillProfileForm);
   onEnter('/account',()=>{
     $('recoveryNotice').hidden=!state.recovery;
@@ -67,13 +68,13 @@ function boot(){
     if(event==='PASSWORD_RECOVERY'){state.recovery=true;$('recoveryNotice').hidden=false}
     if(changed){
       // A different person (or nobody): clear everything that belongs to the previous account.
-      stopTelegramPolling();
+      stopTelegramPolling();stopNotifications();
       resetReceiptViews();resetCatalog();resetMoney();resetFeedback();resetNews();
       hardResetEditor();
       if(user){
         applyProfile(true);fillProfileForm();updateShellUser();
         $('authPassword').value='';
-        loadReceipts();loadCatalog();loadNews();
+        loadReceipts();loadCatalog();loadNews();startNotifications();
       }
     }else if(event==='USER_UPDATED'&&user){
       fillProfileForm();updateShellUser();
